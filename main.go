@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -18,7 +19,9 @@ type Platform struct {
 
 func main() {
 	var namePrefix string
+	var parallel int
 	flag.StringVar(&namePrefix, "n", "", "Prefix of file")
+	flag.IntVar(&parallel, "p", 0, "Number of parallel tasks (default: CPU count)")
 	flag.Parse()
 
 	if namePrefix == "" {
@@ -29,6 +32,31 @@ func main() {
 		if namePrefix == "" {
 			namePrefix = "go"
 		}
+	}
+
+	if parallel <= 0 {
+		reader := bufio.NewReader(os.Stdin)
+		fmt.Printf("Please input number of parallel tasks (default: %d): ", runtime.NumCPU())
+		input, _ := reader.ReadString('\n')
+		input = strings.TrimSpace(input)
+
+		if input != "" {
+			if p, err := strconv.Atoi(input); err == nil && p > 0 {
+				parallel = p
+			} else {
+				fmt.Printf("⚠️  Invalid input, using default: %d\n", runtime.NumCPU())
+				parallel = runtime.NumCPU()
+			}
+		} else {
+			parallel = runtime.NumCPU()
+		}
+	}
+
+	maxParallel := runtime.NumCPU() * 4
+	if parallel > maxParallel {
+		fmt.Printf("⚠️  Parallel tasks (%d) exceeds recommended maximum (%d), limiting to %d\n",
+			parallel, maxParallel, maxParallel)
+		parallel = maxParallel
 	}
 
 	err := os.MkdirAll("dists", 0755)
@@ -46,10 +74,11 @@ func main() {
 	}
 
 	var wg sync.WaitGroup
-	semaphore := make(chan struct{}, runtime.NumCPU())
+	semaphore := make(chan struct{}, parallel)
 
 	fmt.Printf("🚀 Start compile with prefix: %s\n", namePrefix)
 	fmt.Printf("📦 Dest platforms: %d\n", len(platforms))
+	fmt.Printf("⚡ Parallel tasks: %d\n", parallel)
 
 	for _, platform := range platforms {
 		wg.Add(1)
